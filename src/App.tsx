@@ -8,12 +8,12 @@ import {
   ChevronDown,
   Circle,
   Coins,
-  Download,
   Heart,
   HeartPulse,
   LayoutDashboard,
   Lightbulb,
   Menu,
+  Plus,
   Search,
   Settings,
   Sparkles,
@@ -22,13 +22,20 @@ import {
   X,
 } from 'lucide-react';
 import {
-  INITIAL_FOODS,
-  INITIAL_HEALTH,
-  INITIAL_IDEAS,
-  INITIAL_NOTES,
-  INITIAL_TASKS,
-  INITIAL_TOPICS,
-  INITIAL_TXS,
+  createInitialHubState,
+  formatVnDateShort,
+  loadHubState,
+  saveHubState,
+  toIsoDate,
+  type HubState,
+  type PreviewFixedCost,
+  type PreviewFood,
+  type PreviewHealth,
+  type PreviewIdea,
+  type PreviewNote,
+  type PreviewTask,
+  type PreviewTopic,
+  type PreviewTx,
   type Tab,
 } from './data/previewStore';
 import {
@@ -52,15 +59,23 @@ const NAV: { id: Tab; label: string; icon: React.ComponentType<{ className?: str
   { id: 'settings', label: 'Cài đặt', icon: Settings },
 ];
 
+const QUOTES = [
+  'Mỗi ngày là một bước tiến gần hơn đến phiên bản tốt hơn của chính mình.',
+  'Tĩnh lặng giữa núi non giúp ta nghe rõ điều thực sự quan trọng.',
+  'Kỷ luật nhỏ lặp lại mỗi ngày tạo nên thay đổi lớn lao theo năm tháng.',
+  'Ghi lại một ý tưởng hôm nay là gieo một hạt mầm cho ngày mai.',
+];
+
 function MiniSparkline({ values, color }: { values: number[]; color: string }) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const safeVals = values.length >= 2 ? values : [0, ...values];
+  const min = Math.min(...safeVals);
+  const max = Math.max(...safeVals);
   const span = max - min || 1;
   const W = 72;
   const H = 26;
-  const coords = values
+  const coords = safeVals
     .map((v, i) => {
-      const x = (i / (values.length - 1)) * (W - 4) + 2;
+      const x = (i / (safeVals.length - 1)) * (W - 4) + 2;
       const y = H - 4 - ((v - min) / span) * (H - 8);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
@@ -73,26 +88,45 @@ function MiniSparkline({ values, color }: { values: number[]; color: string }) {
 }
 
 export default function App() {
+  const [hub, setHub] = useState<HubState>(() => loadHubState());
   const [tab, setTab] = useState<Tab>('home');
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickMode, setQuickMode] = useState<'task' | 'idea' | 'tx' | 'note'>('task');
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickAmount, setQuickAmount] = useState('');
   const [searchQ, setSearchQ] = useState('');
-  const [displayName, setDisplayName] = useState('bạn');
-  const [motionOn, setMotionOn] = useState(true);
-
-  const [foods, setFoods] = useState(INITIAL_FOODS);
-  const [ideas, setIdeas] = useState(INITIAL_IDEAS);
-  const [health, setHealth] = useState(INITIAL_HEALTH);
-  const [topics, setTopics] = useState(INITIAL_TOPICS);
-  const [notes, setNotes] = useState(INITIAL_NOTES);
-  const [txs, setTxs] = useState(INITIAL_TXS);
-  const [tasks, setTasks] = useState(INITIAL_TASKS);
 
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    saveHubState(hub);
+  }, [hub]);
+
+  const setDisplayName = (displayName: string) => setHub((p) => ({ ...p, displayName }));
+  const setMotionOn = (motionOn: boolean) => setHub((p) => ({ ...p, motionOn }));
+  const setFoods: React.Dispatch<React.SetStateAction<PreviewFood[]>> = (val) =>
+    setHub((p) => ({ ...p, foods: typeof val === 'function' ? val(p.foods) : val }));
+  const setIdeas: React.Dispatch<React.SetStateAction<PreviewIdea[]>> = (val) =>
+    setHub((p) => ({ ...p, ideas: typeof val === 'function' ? val(p.ideas) : val }));
+  const setHealth: React.Dispatch<React.SetStateAction<PreviewHealth[]>> = (val) =>
+    setHub((p) => ({ ...p, health: typeof val === 'function' ? val(p.health) : val }));
+  const setTopics: React.Dispatch<React.SetStateAction<PreviewTopic[]>> = (val) =>
+    setHub((p) => ({ ...p, topics: typeof val === 'function' ? val(p.topics) : val }));
+  const setNotes: React.Dispatch<React.SetStateAction<PreviewNote[]>> = (val) =>
+    setHub((p) => ({ ...p, notes: typeof val === 'function' ? val(p.notes) : val }));
+  const setTxs: React.Dispatch<React.SetStateAction<PreviewTx[]>> = (val) =>
+    setHub((p) => ({ ...p, txs: typeof val === 'function' ? val(p.txs) : val }));
+  const setFixedCosts: React.Dispatch<React.SetStateAction<PreviewFixedCost[]>> = (val) =>
+    setHub((p) => ({ ...p, fixedCosts: typeof val === 'function' ? val(p.fixedCosts) : val }));
+  const setTasks: React.Dispatch<React.SetStateAction<PreviewTask[]>> = (val) =>
+    setHub((p) => ({ ...p, tasks: typeof val === 'function' ? val(p.tasks) : val }));
+
+  useEffect(() => {
     const el = layerRef.current;
-    if (!el || !motionOn) return;
+    if (!el || !hub.motionOn) return;
     let raf = 0;
     let tx = 0;
     let ty = 0;
@@ -111,7 +145,7 @@ export default function App() {
       window.removeEventListener('pointermove', onMove);
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [motionOn]);
+  }, [hub.motionOn]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,15 +153,27 @@ export default function App() {
         e.preventDefault();
         setPalette((p) => !p);
       }
-      if (e.key === 'Escape') setPalette(false);
+      if (e.key === 'Escape') {
+        setPalette(false);
+        setQuickOpen(false);
+        setNotifOpen(false);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const favFoods = foods.filter((f) => f.favorite).length || foods.length;
-  const newIdeas = ideas.filter((i) => i.status === 'new').length;
-  const latestH = health[0];
+  const now = new Date();
+  const todayIso = toIsoDate(now);
+  const currentYm = todayIso.slice(0, 7);
+  const dayNum = now.getDate();
+  const weekdayLabel = now.toLocaleDateString('vi-VN', { weekday: 'long' }).replace(/^\w/, (c) => c.toUpperCase());
+  const monthYearLabel = `Tháng ${now.getMonth() + 1}, ${now.getFullYear()}`;
+  const quote = QUOTES[dayNum % QUOTES.length];
+
+  const favFoods = hub.foods.filter((f) => f.favorite).length || hub.foods.length;
+  const newIdeas = hub.ideas.filter((i) => i.status === 'new').length;
+  const latestH = hub.health[0];
   const healthPct = latestH
     ? Math.round(
         ((Math.min(1, latestH.pushups / 50) +
@@ -138,21 +184,57 @@ export default function App() {
           100
       )
     : 0;
-  const inc = txs.filter((t) => t.kind === 'income').reduce((s, t) => s + t.amount, 0);
-  const exp = txs.filter((t) => t.kind === 'expense').reduce((s, t) => s + t.amount, 0);
-  const financePct = inc > 0 ? `${Math.round(((inc - exp) / inc) * 100) >= 0 ? '+' : ''}${Math.round(((inc - exp) / inc) * 100)}%` : '0 đ';
-  const todayTasks = tasks.filter((t) => t.date === '2026-12-14');
+
+  const monthTxs = hub.txs.filter((t) => t.date.startsWith(currentYm));
+  const inc = monthTxs.filter((t) => t.kind === 'income').reduce((s, t) => s + t.amount, 0);
+  const exp =
+    monthTxs.filter((t) => t.kind === 'expense').reduce((s, t) => s + t.amount, 0) +
+    hub.fixedCosts.filter((f) => f.active).reduce((s, f) => s + f.amount, 0);
+  const financePct =
+    inc > 0 ? `${Math.round(((inc - exp) / inc) * 100) >= 0 ? '+' : ''}${Math.round(((inc - exp) / inc) * 100)}%` : '0 đ';
+
+  const todayTasks = hub.tasks.filter((t) => t.date === todayIso);
+  const pendingToday = todayTasks.filter((t) => !t.done);
+  const upcomingBills = hub.fixedCosts.filter((fc) => fc.active && fc.dayOfMonth >= dayNum && fc.dayOfMonth <= dayNum + 7);
+  const alertCount = pendingToday.length + upcomingBills.length;
 
   const searchHits = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
     if (!q) return [];
     const out: { label: string; sub: string; target: Tab }[] = [];
-    foods.forEach((f) => f.name.toLowerCase().includes(q) && out.push({ label: f.name, sub: `Quán ăn · ${f.address}`, target: 'food' }));
-    ideas.forEach((i) => i.title.toLowerCase().includes(q) && out.push({ label: i.title, sub: `Ý tưởng · ${i.category}`, target: 'ideas' }));
-    notes.forEach((n) => n.title.toLowerCase().includes(q) && out.push({ label: n.title, sub: 'Kho kiến thức', target: 'knowledge' }));
-    tasks.forEach((t) => t.title.toLowerCase().includes(q) && out.push({ label: t.title, sub: `Công việc · ${t.date}`, target: 'calendar' }));
+    hub.foods.forEach((f) => f.name.toLowerCase().includes(q) && out.push({ label: f.name, sub: `Quán ăn · ${f.address}`, target: 'food' }));
+    hub.ideas.forEach((i) => i.title.toLowerCase().includes(q) && out.push({ label: i.title, sub: `Ý tưởng · ${i.category}`, target: 'ideas' }));
+    hub.notes.forEach((n) => n.title.toLowerCase().includes(q) && out.push({ label: n.title, sub: 'Kho kiến thức', target: 'knowledge' }));
+    hub.tasks.forEach((t) => t.title.toLowerCase().includes(q) && out.push({ label: t.title, sub: `Công việc · ${formatVnDateShort(t.date)}`, target: 'calendar' }));
+    hub.txs.forEach((x) => x.title.toLowerCase().includes(q) && out.push({ label: x.title, sub: `Tài chính · ${x.amount.toLocaleString('vi-VN')} đ`, target: 'finance' }));
     return out.slice(0, 8);
-  }, [searchQ, foods, ideas, notes, tasks]);
+  }, [searchQ, hub]);
+
+  const submitQuick = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTitle.trim()) return;
+    const t = quickTitle.trim();
+    if (quickMode === 'task') {
+      setTasks((p) => [...p, { id: `k-${Date.now()}`, title: t, date: todayIso, time: '09:00', priority: 'medium', done: false }]);
+    } else if (quickMode === 'idea') {
+      setIdeas((p) => [
+        { id: `i-${Date.now()}`, title: t, content: 'Ghi nhanh từ thanh công cụ.', category: 'Chung', priority: 'medium', status: 'new', date: formatVnDateShort(todayIso) },
+        ...p,
+      ]);
+    } else if (quickMode === 'tx') {
+      const amt = Math.max(0, Math.round(Number(quickAmount) || 0));
+      setTxs((p) => [{ id: `x-${Date.now()}`, date: todayIso, kind: 'expense', category: 'Chi tiêu nhanh', title: t, amount: amt || 50000 }, ...p]);
+    } else if (quickMode === 'note') {
+      const targetTopic = hub.topics[0]?.id || 't1';
+      setNotes((p) => [
+        { id: `n-${Date.now()}`, topicId: targetTopic, title: t, content: '', tags: ['ghi-nhanh'], pinned: false, images: [], updatedAt: formatVnDateShort(todayIso) },
+        ...p,
+      ]);
+    }
+    setQuickTitle('');
+    setQuickAmount('');
+    setQuickOpen(false);
+  };
 
   const sidebar = (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -213,7 +295,7 @@ export default function App() {
         >
           <img src="/son-thuy-panorama.png" alt="" className="h-full w-full object-cover object-center opacity-95 select-none" />
         </div>
-        {motionOn && (
+        {hub.motionOn && (
           <>
             <div
               className="sun-glow pointer-events-none absolute -top-10 right-[18%] h-[360px] w-[360px] rounded-full"
@@ -252,13 +334,12 @@ export default function App() {
             <p className="font-serif text-[11px] italic text-wood/75">Better Self · A Greater Life</p>
           </div>
           <div className="flex items-center gap-1.5">
-            <a
-              href="/personal-hub-complete.zip"
-              download="personal-hub-complete.zip"
-              className="inline-flex items-center gap-1 rounded-full border border-gold/60 bg-parchment/80 px-2.5 py-1 text-xs font-semibold text-wood-dark"
+            <button
+              onClick={() => setQuickOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-mountain px-3 py-1.5 text-xs font-semibold text-ivory"
             >
-              <Download className="h-3.5 w-3.5" /> Tải ZIP
-            </a>
+              <Plus className="h-3.5 w-3.5" /> Ghi nhanh
+            </button>
             <button className="rounded-lg p-1.5 text-wood" onClick={() => setMenu((v) => !v)} aria-label="Menu">
               {menu ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -283,21 +364,59 @@ export default function App() {
               <kbd className="rounded-md bg-parchment/60 px-2 py-0.5 text-[11px] font-medium text-wood/70">Ctrl + K</kbd>
             </button>
 
-            <div className="flex items-center gap-3">
-              <a
-                href="/personal-hub-complete.zip"
-                download="personal-hub-complete.zip"
-                className="glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-wood-dark transition hover:border-gold/80 hover:bg-parchment/70"
+            <div className="relative flex items-center gap-3">
+              <button
+                onClick={() => setQuickOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-mountain px-3.5 py-1.5 text-xs font-semibold text-ivory shadow-sm transition hover:bg-mountain-dark"
               >
-                <Download className="h-3.5 w-3.5 text-mountain-dark" /> Tải gói hoàn chỉnh (.zip)
-              </a>
-              <button onClick={() => setTab('calendar')} className="inline-flex h-9 w-9 items-center justify-center rounded-full text-wood/75 hover:bg-ivory/70" aria-label="Thông báo">
-                <Bell className="h-[18px] w-[18px]" />
+                <Plus className="h-3.5 w-3.5" /> Ghi nhanh
               </button>
+
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen((v) => !v)}
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-wood/75 hover:bg-ivory/70"
+                  aria-label="Thông báo"
+                >
+                  <Bell className="h-[18px] w-[18px]" />
+                  {alertCount > 0 && (
+                    <span className="absolute right-1 top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-cinnabar px-1 text-[10px] font-bold text-ivory">
+                      {alertCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="card-paper absolute right-0 top-11 z-40 w-72 space-y-2 p-3.5 shadow-xl">
+                    <div className="flex items-center justify-between border-b border-gold/25 pb-1.5">
+                      <p className="font-serif text-sm font-bold text-wood-dark">Nhắc việc hôm nay</p>
+                      <button onClick={() => setNotifOpen(false)} className="text-wood/50 hover:text-wood-dark"><X className="h-3.5 w-3.5" /></button>
+                    </div>
+                    {alertCount === 0 ? (
+                      <p className="py-2 text-xs text-wood/65">Hôm nay mọi việc đều đã gọn gàng.</p>
+                    ) : (
+                      <ul className="space-y-1.5 text-xs">
+                        {pendingToday.map((t) => (
+                          <li key={t.id} className="flex items-center justify-between rounded-lg bg-parchment/45 px-2.5 py-1.5">
+                            <span className="truncate font-medium text-wood-dark">{t.title}</span>
+                            <span className="ml-2 shrink-0 text-[10px] text-wood/60">{t.time}</span>
+                          </li>
+                        ))}
+                        {upcomingBills.map((b) => (
+                          <li key={b.id} className="flex items-center justify-between rounded-lg bg-gold/15 px-2.5 py-1.5">
+                            <span className="truncate font-medium text-wood-dark">Đóng {b.title}</span>
+                            <span className="ml-2 shrink-0 text-[10px] text-cinnabar">Ngày {b.dayOfMonth}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <span className="h-5 w-px bg-wood/20" />
               <button onClick={() => setTab('settings')} className="flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-1.5 hover:bg-ivory/50">
                 <span className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-gold/60 bg-jade/70 font-serif font-bold text-wood-dark">
-                  {displayName.trim().charAt(0).toUpperCase() || 'B'}
+                  {hub.displayName.trim().charAt(0).toUpperCase() || 'B'}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 text-wood/65" />
               </button>
@@ -309,7 +428,7 @@ export default function App() {
               <div className="space-y-6">
                 <header className="pt-1">
                   <h2 className="font-serif text-4xl font-bold tracking-tight text-wood-dark sm:text-[44px]">
-                    Chào {displayName}! <span aria-hidden="true">👋</span>
+                    Chào {hub.displayName}! <span aria-hidden="true">👋</span>
                   </h2>
                   <p className="mt-1 font-serif text-lg italic text-wood/85 sm:text-xl">
                     Hãy cùng khám phá, sắp xếp và phát triển bản thân mỗi ngày…
@@ -325,7 +444,7 @@ export default function App() {
                     <div className="flex items-end justify-between">
                       <div>
                         <p className="font-serif text-3xl font-bold leading-none text-wood-dark">{favFoods}</p>
-                        <p className="mt-1 text-xs text-mountain-dark">↑ +{foods.length} đã lưu</p>
+                        <p className="mt-1 text-xs text-mountain-dark">↑ +{hub.foods.length} đã lưu</p>
                       </div>
                       <MiniSparkline values={[2, 4, 3, 5, 6, 8, favFoods]} color="#6D9B84" />
                     </div>
@@ -339,9 +458,9 @@ export default function App() {
                     <div className="flex items-end justify-between">
                       <div>
                         <p className="font-serif text-3xl font-bold leading-none text-wood-dark">{newIdeas}</p>
-                        <p className="mt-1 text-xs text-mountain-dark">{ideas.length} tổng ý tưởng</p>
+                        <p className="mt-1 text-xs text-mountain-dark">{hub.ideas.length} tổng ý tưởng</p>
                       </div>
-                      <MiniSparkline values={[1, 2, 2, 3, 4, 3, ideas.length]} color="#6D9B84" />
+                      <MiniSparkline values={[1, 2, 2, 3, 4, 3, hub.ideas.length]} color="#6D9B84" />
                     </div>
                   </button>
 
@@ -367,7 +486,7 @@ export default function App() {
                     <div className="flex items-end justify-between">
                       <div>
                         <p className="font-serif text-3xl font-bold leading-none text-wood-dark">{financePct}</p>
-                        <p className="mt-1 text-xs text-wood/70">Dư {Math.round((inc - exp) / 1000000 * 10) / 10} tr</p>
+                        <p className="mt-1 text-xs text-wood/70">Dư {Math.round(((inc - exp) / 1000000) * 10) / 10} tr</p>
                       </div>
                       <MiniSparkline values={[5, 8, 6, 9, 10, 11, 12]} color="#C6A66B" />
                     </div>
@@ -391,7 +510,7 @@ export default function App() {
                       />
                       <div className="relative z-10 ml-auto w-full p-5 text-center sm:w-[58%] sm:pr-6 sm:text-left">
                         <blockquote className="font-serif text-lg italic leading-relaxed text-wood-dark sm:text-[21px]">
-                          “Mỗi ngày là một bước tiến gần hơn đến phiên bản tốt hơn của chính mình.”
+                          “{quote}”
                         </blockquote>
                       </div>
                     </div>
@@ -407,26 +526,30 @@ export default function App() {
 
                     <div className="grid flex-1 items-center gap-4 sm:grid-cols-12">
                       <div className="border-b border-gold/30 pb-3 text-center sm:col-span-5 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-4 sm:text-left">
-                        <p className="font-serif text-5xl font-bold leading-none text-wood-dark">14</p>
-                        <p className="mt-2 font-serif text-lg font-semibold text-wood-dark">Thứ Hai</p>
-                        <p className="text-xs text-wood/70">Tháng 12, 2026</p>
+                        <p className="font-serif text-5xl font-bold leading-none text-wood-dark">{dayNum}</p>
+                        <p className="mt-2 font-serif text-lg font-semibold text-wood-dark">{weekdayLabel}</p>
+                        <p className="text-xs text-wood/70">{monthYearLabel}</p>
                       </div>
 
                       <div className="sm:col-span-7">
-                        <ul className="space-y-3">
-                          {todayTasks.map((t) => (
-                            <li key={t.id} className="flex items-center gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => setTasks((p) => p.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)))}
-                                className="text-wood/45 transition hover:text-mountain-dark"
-                              >
-                                {t.done ? <CheckCircle2 className="h-4 w-4 text-mountain" /> : <Circle className="h-4 w-4" />}
-                              </button>
-                              <span className={`text-sm font-medium ${t.done ? 'line-through text-wood/45' : 'text-wood-dark'}`}>{t.title}</span>
-                            </li>
-                          ))}
-                        </ul>
+                        {todayTasks.length === 0 ? (
+                          <p className="text-xs text-wood/65">Hôm nay chưa có việc nào. Bấm “+ Ghi nhanh” để thêm.</p>
+                        ) : (
+                          <ul className="space-y-3">
+                            {todayTasks.slice(0, 4).map((t) => (
+                              <li key={t.id} className="flex items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setTasks((p) => p.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)))}
+                                  className="text-wood/45 transition hover:text-mountain-dark"
+                                >
+                                  {t.done ? <CheckCircle2 className="h-4 w-4 text-mountain" /> : <Circle className="h-4 w-4" />}
+                                </button>
+                                <span className={`text-sm font-medium ${t.done ? 'line-through text-wood/45' : 'text-wood-dark'}`}>{t.title}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -434,16 +557,76 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'food' && <FoodView foods={foods} setFoods={setFoods} />}
-            {tab === 'ideas' && <IdeasView ideas={ideas} setIdeas={setIdeas} />}
-            {tab === 'health' && <HealthView logs={health} setLogs={setHealth} />}
-            {tab === 'knowledge' && <KnowledgeView topics={topics} setTopics={setTopics} notes={notes} setNotes={setNotes} />}
-            {tab === 'finance' && <FinanceView txs={txs} setTxs={setTxs} />}
-            {tab === 'calendar' && <CalendarView tasks={tasks} setTasks={setTasks} />}
-            {tab === 'settings' && <SettingsView displayName={displayName} setDisplayName={setDisplayName} motionOn={motionOn} setMotionOn={setMotionOn} />}
+            {tab === 'food' && <FoodView foods={hub.foods} setFoods={setFoods} />}
+            {tab === 'ideas' && <IdeasView ideas={hub.ideas} setIdeas={setIdeas} />}
+            {tab === 'health' && <HealthView logs={hub.health} setLogs={setHealth} />}
+            {tab === 'knowledge' && <KnowledgeView topics={hub.topics} setTopics={setTopics} notes={hub.notes} setNotes={setNotes} />}
+            {tab === 'finance' && <FinanceView txs={hub.txs} setTxs={setTxs} fixedCosts={hub.fixedCosts} setFixedCosts={setFixedCosts} />}
+            {tab === 'calendar' && <CalendarView tasks={hub.tasks} setTasks={setTasks} />}
+            {tab === 'settings' && (
+              <SettingsView
+                state={hub}
+                setDisplayName={setDisplayName}
+                setMotionOn={setMotionOn}
+                onRestoreBackup={(next) => setHub(next)}
+                onResetDefaults={() => setHub(createInitialHubState())}
+              />
+            )}
           </main>
         </div>
       </div>
+
+      {quickOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-wood-dark/35 p-4" onClick={() => setQuickOpen(false)}>
+          <form className="card-paper w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()} onSubmit={submitQuick}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-xl font-bold text-wood-dark">Ghi nhanh vào Personal Hub</h3>
+              <button type="button" onClick={() => setQuickOpen(false)} className="text-wood/60 hover:text-wood-dark"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 text-xs font-semibold">
+              {([['task', 'Công việc'], ['idea', 'Ý tưởng'], ['tx', 'Chi tiêu'], ['note', 'Ghi chú']] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setQuickMode(m)}
+                  className={`rounded-xl border py-1.5 transition ${quickMode === m ? 'border-mountain bg-mountain text-ivory' : 'border-gold/50 bg-ivory text-wood'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              autoFocus
+              required
+              className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none"
+              placeholder={
+                quickMode === 'task'
+                  ? 'Tên việc cần làm hôm nay…'
+                  : quickMode === 'idea'
+                    ? 'Ý tưởng vừa nảy ra…'
+                    : quickMode === 'tx'
+                      ? 'Nội dung khoản chi…'
+                      : 'Tiêu đề ghi chú mới…'
+              }
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+            />
+            {quickMode === 'tx' && (
+              <input
+                type="number"
+                className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none"
+                placeholder="Số tiền (đ), ví dụ: 50000"
+                value={quickAmount}
+                onChange={(e) => setQuickAmount(e.target.value)}
+              />
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setQuickOpen(false)} className="rounded-xl border border-gold/50 px-3 py-1.5 text-xs font-semibold">Đóng</button>
+              <button type="submit" className="rounded-xl bg-mountain px-4 py-1.5 text-xs font-semibold text-ivory">Lưu ngay</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {palette && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-wood-dark/35 p-4 pt-20" onClick={() => setPalette(false)}>
@@ -453,7 +636,7 @@ export default function App() {
               <input
                 autoFocus
                 className="flex-1 bg-transparent text-sm outline-none"
-                placeholder="Tìm quán ăn, ý tưởng, ghi chú, công việc…"
+                placeholder="Tìm quán ăn, ý tưởng, ghi chú, giao dịch, công việc…"
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
               />
