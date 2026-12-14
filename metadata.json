@@ -1,0 +1,6 @@
+{
+  "name": "PERSONAL HUB",
+  "description": "Better Self, A Greater Life — Không gian quản lý cuộc sống cá nhân phong cách Sơn Thủy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
