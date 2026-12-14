@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
   Bell,
@@ -7,11 +8,13 @@ import {
   CheckCircle2,
   ChevronDown,
   Circle,
+  Cloud,
   Coins,
   Heart,
   HeartPulse,
   LayoutDashboard,
   Lightbulb,
+  LogIn,
   Menu,
   Plus,
   Search,
@@ -46,7 +49,30 @@ import {
   IdeasView,
   KnowledgeView,
   SettingsView,
+  type HubActions,
 } from './components/ModuleViews';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  cloudCreateFixedCost,
+  cloudCreateIdea,
+  cloudCreateTask,
+  cloudCreateTopic,
+  cloudCreateTx,
+  cloudDeleteDoc,
+  cloudDeleteTopicCascade,
+  cloudSaveFood,
+  cloudSaveNote,
+  cloudToggleFixedCost,
+  cloudToggleFoodFav,
+  cloudToggleNotePin,
+  cloudToggleTask,
+  cloudUpdateIdeaStatus,
+  cloudUpdateProfile,
+  cloudUpsertHealth,
+  ensureCloudProfile,
+  subscribeUserHub,
+  uploadHubStateToCloud,
+} from './lib/cloudSync';
 
 const NAV: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Tổng quan', icon: LayoutDashboard },
@@ -89,6 +115,11 @@ function MiniSparkline({ values, color }: { values: number[]; color: string }) {
 
 export default function App() {
   const [hub, setHub] = useState<HubState>(() => loadHubState());
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
+
   const [tab, setTab] = useState<Tab>('home');
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -102,27 +133,234 @@ export default function App() {
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    saveHubState(hub);
-  }, [hub]);
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
 
-  const setDisplayName = (displayName: string) => setHub((p) => ({ ...p, displayName }));
-  const setMotionOn = (motionOn: boolean) => setHub((p) => ({ ...p, motionOn }));
-  const setFoods: React.Dispatch<React.SetStateAction<PreviewFood[]>> = (val) =>
-    setHub((p) => ({ ...p, foods: typeof val === 'function' ? val(p.foods) : val }));
-  const setIdeas: React.Dispatch<React.SetStateAction<PreviewIdea[]>> = (val) =>
-    setHub((p) => ({ ...p, ideas: typeof val === 'function' ? val(p.ideas) : val }));
-  const setHealth: React.Dispatch<React.SetStateAction<PreviewHealth[]>> = (val) =>
-    setHub((p) => ({ ...p, health: typeof val === 'function' ? val(p.health) : val }));
-  const setTopics: React.Dispatch<React.SetStateAction<PreviewTopic[]>> = (val) =>
-    setHub((p) => ({ ...p, topics: typeof val === 'function' ? val(p.topics) : val }));
-  const setNotes: React.Dispatch<React.SetStateAction<PreviewNote[]>> = (val) =>
-    setHub((p) => ({ ...p, notes: typeof val === 'function' ? val(p.notes) : val }));
-  const setTxs: React.Dispatch<React.SetStateAction<PreviewTx[]>> = (val) =>
-    setHub((p) => ({ ...p, txs: typeof val === 'function' ? val(p.txs) : val }));
-  const setFixedCosts: React.Dispatch<React.SetStateAction<PreviewFixedCost[]>> = (val) =>
-    setHub((p) => ({ ...p, fixedCosts: typeof val === 'function' ? val(p.fixedCosts) : val }));
-  const setTasks: React.Dispatch<React.SetStateAction<PreviewTask[]>> = (val) =>
-    setHub((p) => ({ ...p, tasks: typeof val === 'function' ? val(p.tasks) : val }));
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) return;
+    let active = true;
+    let unsubHub: (() => void) | null = null;
+    setSyncBusy(true);
+    ensureCloudProfile(user.uid, user.displayName || 'bạn')
+      .then(() => {
+        if (!active) return;
+        unsubHub = subscribeUserHub(user.uid, (partial) => {
+          setHub((prev) => ({ ...prev, ...partial }));
+        });
+      })
+      .catch((err) => {
+        console.error(err);
+        setAuthNotice('Không thể kết nối dữ liệu đám mây lúc này.');
+      })
+      .finally(() => {
+        if (active) setSyncBusy(false);
+      });
+
+    return () => {
+      active = false;
+      if (unsubHub) unsubHub();
+    };
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!user) {
+      saveHubState(hub);
+    }
+  }, [hub, user]);
+
+  const handleSignIn = async () => {
+    setAuthNotice('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: unknown) {
+      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: string }).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthNotice(`Tên miền "${host}" chưa được cấp phép đăng nhập Google. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm "${host}".`);
+      } else if (code !== 'auth/popup-closed-by-user') {
+        setAuthNotice('Đăng nhập Google chưa thành công. Vui lòng thử lại.');
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setHub(loadHubState());
+  };
+
+  const uid = user?.uid || null;
+
+  const actions: HubActions = useMemo(
+    () => ({
+      saveFood: (food: PreviewFood, isNew: boolean) => {
+        if (uid) {
+          void cloudSaveFood(uid, food, isNew);
+        } else {
+          setHub((p) => ({
+            ...p,
+            foods: isNew ? [food, ...p.foods] : p.foods.map((x) => (x.id === food.id ? food : x)),
+          }));
+        }
+      },
+      toggleFoodFav: (id: string, favorite: boolean) => {
+        if (uid) {
+          void cloudToggleFoodFav(uid, id, favorite);
+        } else {
+          setHub((p) => ({ ...p, foods: p.foods.map((x) => (x.id === id ? { ...x, favorite } : x)) }));
+        }
+      },
+      deleteFood: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'foods', id);
+        } else {
+          setHub((p) => ({ ...p, foods: p.foods.filter((x) => x.id !== id) }));
+        }
+      },
+      createIdea: (idea: PreviewIdea) => {
+        if (uid) {
+          void cloudCreateIdea(uid, idea);
+        } else {
+          setHub((p) => ({ ...p, ideas: [idea, ...p.ideas] }));
+        }
+      },
+      updateIdeaStatus: (id: string, status: PreviewIdea['status']) => {
+        if (uid) {
+          void cloudUpdateIdeaStatus(uid, id, status);
+        } else {
+          setHub((p) => ({ ...p, ideas: p.ideas.map((x) => (x.id === id ? { ...x, status } : x)) }));
+        }
+      },
+      deleteIdea: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'ideas', id);
+        } else {
+          setHub((p) => ({ ...p, ideas: p.ideas.filter((x) => x.id !== id) }));
+        }
+      },
+      upsertHealth: (log: PreviewHealth) => {
+        if (uid) {
+          void cloudUpsertHealth(uid, log);
+        } else {
+          setHub((p) => ({
+            ...p,
+            health: [log, ...p.health.filter((x) => x.date !== log.date)].sort((a, b) => b.date.localeCompare(a.date)),
+          }));
+        }
+      },
+      deleteHealth: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'healthLogs', id);
+        } else {
+          setHub((p) => ({ ...p, health: p.health.filter((x) => x.id !== id) }));
+        }
+      },
+      createTopic: (topic: PreviewTopic) => {
+        if (uid) {
+          void cloudCreateTopic(uid, topic);
+        } else {
+          setHub((p) => ({ ...p, topics: [...p.topics, topic] }));
+        }
+      },
+      deleteTopic: (id: string) => {
+        if (uid) {
+          const relatedIds = hub.notes.filter((n) => n.topicId === id).map((n) => n.id);
+          void cloudDeleteTopicCascade(uid, id, relatedIds);
+        } else {
+          setHub((p) => ({
+            ...p,
+            topics: p.topics.filter((x) => x.id !== id),
+            notes: p.notes.filter((n) => n.topicId !== id),
+          }));
+        }
+      },
+      saveNote: (note: PreviewNote, isNew: boolean) => {
+        if (uid) {
+          void cloudSaveNote(uid, note, isNew);
+        } else {
+          setHub((p) => ({
+            ...p,
+            notes: isNew ? [note, ...p.notes] : p.notes.map((n) => (n.id === note.id ? note : n)),
+          }));
+        }
+      },
+      toggleNotePin: (id: string, pinned: boolean) => {
+        if (uid) {
+          void cloudToggleNotePin(uid, id, pinned);
+        } else {
+          setHub((p) => ({ ...p, notes: p.notes.map((x) => (x.id === id ? { ...x, pinned } : x)) }));
+        }
+      },
+      deleteNote: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'notes', id);
+        } else {
+          setHub((p) => ({ ...p, notes: p.notes.filter((x) => x.id !== id) }));
+        }
+      },
+      createTx: (tx: PreviewTx) => {
+        if (uid) {
+          void cloudCreateTx(uid, tx);
+        } else {
+          setHub((p) => ({ ...p, txs: [tx, ...p.txs] }));
+        }
+      },
+      deleteTx: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'txs', id);
+        } else {
+          setHub((p) => ({ ...p, txs: p.txs.filter((x) => x.id !== id) }));
+        }
+      },
+      createFixedCost: (fc: PreviewFixedCost) => {
+        if (uid) {
+          void cloudCreateFixedCost(uid, fc);
+        } else {
+          setHub((p) => ({ ...p, fixedCosts: [...p.fixedCosts, fc] }));
+        }
+      },
+      toggleFixedCost: (id: string, active: boolean) => {
+        if (uid) {
+          void cloudToggleFixedCost(uid, id, active);
+        } else {
+          setHub((p) => ({ ...p, fixedCosts: p.fixedCosts.map((x) => (x.id === id ? { ...x, active } : x)) }));
+        }
+      },
+      deleteFixedCost: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'fixedCosts', id);
+        } else {
+          setHub((p) => ({ ...p, fixedCosts: p.fixedCosts.filter((x) => x.id !== id) }));
+        }
+      },
+      createTask: (task: PreviewTask) => {
+        if (uid) {
+          void cloudCreateTask(uid, task);
+        } else {
+          setHub((p) => ({ ...p, tasks: [...p.tasks, task] }));
+        }
+      },
+      toggleTask: (id: string, done: boolean) => {
+        if (uid) {
+          void cloudToggleTask(uid, id, done);
+        } else {
+          setHub((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, done } : x)) }));
+        }
+      },
+      deleteTask: (id: string) => {
+        if (uid) {
+          void cloudDeleteDoc(uid, 'tasks', id);
+        } else {
+          setHub((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
+        }
+      },
+    }),
+    [uid, hub.notes]
+  );
 
   useEffect(() => {
     const el = layerRef.current;
@@ -210,26 +448,39 @@ export default function App() {
     return out.slice(0, 8);
   }, [searchQ, hub]);
 
-  const submitQuick = (e: React.FormEvent) => {
+  const submitQuick = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickTitle.trim()) return;
     const t = quickTitle.trim();
     if (quickMode === 'task') {
-      setTasks((p) => [...p, { id: `k-${Date.now()}`, title: t, date: todayIso, time: '09:00', priority: 'medium', done: false }]);
+      actions.createTask({ id: `k_${Date.now()}`, title: t, date: todayIso, time: '09:00', priority: 'medium', done: false });
     } else if (quickMode === 'idea') {
-      setIdeas((p) => [
-        { id: `i-${Date.now()}`, title: t, content: 'Ghi nhanh từ thanh công cụ.', category: 'Chung', priority: 'medium', status: 'new', date: formatVnDateShort(todayIso) },
-        ...p,
-      ]);
+      actions.createIdea({
+        id: `i_${Date.now()}`,
+        title: t,
+        content: 'Ghi nhanh từ thanh công cụ.',
+        category: 'Chung',
+        priority: 'medium',
+        status: 'new',
+        date: formatVnDateShort(todayIso),
+      });
     } else if (quickMode === 'tx') {
       const amt = Math.max(0, Math.round(Number(quickAmount) || 0));
-      setTxs((p) => [{ id: `x-${Date.now()}`, date: todayIso, kind: 'expense', category: 'Chi tiêu nhanh', title: t, amount: amt || 50000 }, ...p]);
+      actions.createTx({ id: `x_${Date.now()}`, date: todayIso, kind: 'expense', category: 'Chi tiêu nhanh', title: t, amount: amt || 50000 });
     } else if (quickMode === 'note') {
-      const targetTopic = hub.topics[0]?.id || 't1';
-      setNotes((p) => [
-        { id: `n-${Date.now()}`, topicId: targetTopic, title: t, content: '', tags: ['ghi-nhanh'], pinned: false, images: [], updatedAt: formatVnDateShort(todayIso) },
-        ...p,
-      ]);
+      let targetTopic = hub.topics[0]?.id;
+      if (!targetTopic) {
+        targetTopic = `t_${Date.now()}`;
+        if (uid) {
+          await cloudCreateTopic(uid, { id: targetTopic, title: 'Ghi chú nhanh', description: 'Chủ đề tạo tự động.', color: '#829A91' });
+        } else {
+          actions.createTopic({ id: targetTopic, title: 'Ghi chú nhanh', description: 'Chủ đề tạo tự động.', color: '#829A91' });
+        }
+      }
+      actions.saveNote(
+        { id: `n_${Date.now()}`, topicId: targetTopic, title: t, content: '', tags: ['ghi-nhanh'], pinned: false, images: [], updatedAt: formatVnDateShort(todayIso) },
+        true
+      );
     }
     setQuickTitle('');
     setQuickAmount('');
@@ -276,7 +527,15 @@ export default function App() {
         })}
       </nav>
 
-      <div className="relative z-10 mt-auto pb-6 pt-8 text-center">
+      <div className="relative z-10 mt-auto space-y-3 pb-6 pt-8 text-center">
+        {!user && authReady && (
+          <button
+            onClick={handleSignIn}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-gold/60 bg-parchment/85 px-3 py-2 text-xs font-semibold text-wood-dark shadow-sm hover:bg-parchment"
+          >
+            <LogIn className="h-3.5 w-3.5 text-mountain-dark" /> Đăng nhập đồng bộ
+          </button>
+        )}
         <p className="font-serif text-[17px] italic leading-snug text-wood-dark/90">
           Better Self
           <span className="block">A Greater Life</span>
@@ -334,6 +593,14 @@ export default function App() {
             <p className="font-serif text-[11px] italic text-wood/75">Better Self · A Greater Life</p>
           </div>
           <div className="flex items-center gap-1.5">
+            {!user && authReady && (
+              <button
+                onClick={handleSignIn}
+                className="inline-flex items-center gap-1 rounded-full border border-gold/60 bg-parchment/85 px-2.5 py-1.5 text-xs font-semibold text-wood-dark"
+              >
+                <LogIn className="h-3.5 w-3.5" /> Đồng bộ
+              </button>
+            )}
             <button
               onClick={() => setQuickOpen(true)}
               className="inline-flex items-center gap-1 rounded-full bg-mountain px-3 py-1.5 text-xs font-semibold text-ivory"
@@ -365,6 +632,25 @@ export default function App() {
             </button>
 
             <div className="relative flex items-center gap-3">
+              {user ? (
+                <button
+                  onClick={() => setTab('settings')}
+                  className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-mountain-dark"
+                  title={user.email || 'Đã đồng bộ đám mây'}
+                >
+                  <Cloud className="h-3.5 w-3.5" /> Đám mây
+                </button>
+              ) : (
+                authReady && (
+                  <button
+                    onClick={handleSignIn}
+                    className="glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-wood-dark hover:bg-parchment/70"
+                  >
+                    <LogIn className="h-3.5 w-3.5 text-mountain-dark" /> Đăng nhập Google
+                  </button>
+                )
+              )}
+
               <button
                 onClick={() => setQuickOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-mountain px-3.5 py-1.5 text-xs font-semibold text-ivory shadow-sm transition hover:bg-mountain-dark"
@@ -415,15 +701,26 @@ export default function App() {
 
               <span className="h-5 w-px bg-wood/20" />
               <button onClick={() => setTab('settings')} className="flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-1.5 hover:bg-ivory/50">
-                <span className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-gold/60 bg-jade/70 font-serif font-bold text-wood-dark">
-                  {hub.displayName.trim().charAt(0).toUpperCase() || 'B'}
-                </span>
+                {user?.photoURL ? (
+                  <img src={user.photoURL} alt={hub.displayName} className="h-[34px] w-[34px] rounded-full border border-gold/60 object-cover" referrerPolicy="no-referrer" />
+                ) : (
+                  <span className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-gold/60 bg-jade/70 font-serif font-bold text-wood-dark">
+                    {hub.displayName.trim().charAt(0).toUpperCase() || 'B'}
+                  </span>
+                )}
                 <ChevronDown className="h-3.5 w-3.5 text-wood/65" />
               </button>
             </div>
           </div>
 
           <main className="mx-auto w-full max-w-6xl p-4 pb-16 sm:p-6 lg:px-8 lg:py-6">
+            {authNotice && (
+              <div className="card-paper mb-4 flex items-center justify-between gap-3 border-cinnabar/40 bg-ivory/95 p-3.5 text-xs text-wood-dark">
+                <span>{authNotice}</span>
+                <button onClick={() => setAuthNotice('')} className="shrink-0 font-semibold text-cinnabar hover:underline">Đóng</button>
+              </div>
+            )}
+
             {tab === 'home' && (
               <div className="space-y-6">
                 <header className="pt-1">
@@ -540,7 +837,7 @@ export default function App() {
                               <li key={t.id} className="flex items-center gap-2.5">
                                 <button
                                   type="button"
-                                  onClick={() => setTasks((p) => p.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)))}
+                                  onClick={() => actions.toggleTask(t.id, !t.done)}
                                   className="text-wood/45 transition hover:text-mountain-dark"
                                 >
                                   {t.done ? <CheckCircle2 className="h-4 w-4 text-mountain" /> : <Circle className="h-4 w-4" />}
@@ -557,18 +854,47 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'food' && <FoodView foods={hub.foods} setFoods={setFoods} />}
-            {tab === 'ideas' && <IdeasView ideas={hub.ideas} setIdeas={setIdeas} />}
-            {tab === 'health' && <HealthView logs={hub.health} setLogs={setHealth} />}
-            {tab === 'knowledge' && <KnowledgeView topics={hub.topics} setTopics={setTopics} notes={hub.notes} setNotes={setNotes} />}
-            {tab === 'finance' && <FinanceView txs={hub.txs} setTxs={setTxs} fixedCosts={hub.fixedCosts} setFixedCosts={setFixedCosts} />}
-            {tab === 'calendar' && <CalendarView tasks={hub.tasks} setTasks={setTasks} />}
+            {tab === 'food' && <FoodView foods={hub.foods} actions={actions} />}
+            {tab === 'ideas' && <IdeasView ideas={hub.ideas} actions={actions} />}
+            {tab === 'health' && <HealthView logs={hub.health} actions={actions} />}
+            {tab === 'knowledge' && <KnowledgeView topics={hub.topics} notes={hub.notes} actions={actions} />}
+            {tab === 'finance' && <FinanceView txs={hub.txs} fixedCosts={hub.fixedCosts} actions={actions} />}
+            {tab === 'calendar' && <CalendarView tasks={hub.tasks} actions={actions} />}
             {tab === 'settings' && (
               <SettingsView
                 state={hub}
-                setDisplayName={setDisplayName}
-                setMotionOn={setMotionOn}
-                onRestoreBackup={(next) => setHub(next)}
+                userEmail={user?.email || null}
+                syncBusy={syncBusy}
+                onSaveProfile={(displayName, motionOn) => {
+                  if (uid) {
+                    void cloudUpdateProfile(uid, displayName, motionOn);
+                  } else {
+                    setHub((p) => ({ ...p, displayName, motionOn }));
+                  }
+                }}
+                onSignInGoogle={handleSignIn}
+                onSignOutGoogle={handleSignOut}
+                onPushLocalToCloud={async () => {
+                  if (!uid) return;
+                  setSyncBusy(true);
+                  try {
+                    await uploadHubStateToCloud(uid, loadHubState());
+                  } finally {
+                    setSyncBusy(false);
+                  }
+                }}
+                onRestoreBackup={async (next) => {
+                  if (uid) {
+                    setSyncBusy(true);
+                    try {
+                      await uploadHubStateToCloud(uid, next);
+                    } finally {
+                      setSyncBusy(false);
+                    }
+                  } else {
+                    setHub(next);
+                  }
+                }}
                 onResetDefaults={() => setHub(createInitialHubState())}
               />
             )}
@@ -598,6 +924,7 @@ export default function App() {
             <input
               autoFocus
               required
+              maxLength={160}
               className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none"
               placeholder={
                 quickMode === 'task'
@@ -614,6 +941,7 @@ export default function App() {
             {quickMode === 'tx' && (
               <input
                 type="number"
+                min={0}
                 className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none"
                 placeholder="Số tiền (đ), ví dụ: 50000"
                 value={quickAmount}

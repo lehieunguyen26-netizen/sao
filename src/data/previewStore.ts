@@ -129,7 +129,7 @@ export function safeHttpUrl(raw?: string): string | null {
   return null;
 }
 
-export async function compressImageFile(file: File, maxDim = 1080, quality = 0.78): Promise<string> {
+export async function compressImageFile(file: File, maxDim = 720, quality = 0.65): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Vui lòng chọn tệp hình ảnh hợp lệ.');
   }
@@ -143,7 +143,7 @@ export async function compressImageFile(file: File, maxDim = 1080, quality = 0.7
     reader.readAsDataURL(file);
   });
 
-  return new Promise<string>((resolve) => {
+  const result = await new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
       const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -158,11 +158,20 @@ export async function compressImageFile(file: File, maxDim = 1080, quality = 0.7
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
-      resolve(canvas.toDataURL('image/jpeg', quality));
+      let out = canvas.toDataURL('image/jpeg', quality);
+      if (out.length > 240000) {
+        out = canvas.toDataURL('image/jpeg', 0.45);
+      }
+      resolve(out);
     };
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+
+  if (result.length > 250000) {
+    throw new Error('Ảnh sau khi nén vẫn vượt giới hạn lưu trữ (~180KB). Hãy chọn ảnh nhỏ hơn.');
+  }
+  return result;
 }
 
 export function createInitialHubState(now = new Date()): HubState {

@@ -6,11 +6,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Cloud,
+  CloudUpload,
   Dices,
   Download,
   ExternalLink,
   Heart,
   ImagePlus,
+  LogIn,
+  LogOut,
   MapPin,
   Pencil,
   Pin,
@@ -40,14 +44,32 @@ import {
 
 const formatVnd = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} đ`;
 
+export interface HubActions {
+  saveFood: (food: PreviewFood, isNew: boolean) => void;
+  toggleFoodFav: (id: string, favorite: boolean) => void;
+  deleteFood: (id: string) => void;
+  createIdea: (idea: PreviewIdea) => void;
+  updateIdeaStatus: (id: string, status: PreviewIdea['status']) => void;
+  deleteIdea: (id: string) => void;
+  upsertHealth: (log: PreviewHealth) => void;
+  deleteHealth: (id: string) => void;
+  createTopic: (topic: PreviewTopic) => void;
+  deleteTopic: (id: string) => void;
+  saveNote: (note: PreviewNote, isNew: boolean) => void;
+  toggleNotePin: (id: string, pinned: boolean) => void;
+  deleteNote: (id: string) => void;
+  createTx: (tx: PreviewTx) => void;
+  deleteTx: (id: string) => void;
+  createFixedCost: (fc: PreviewFixedCost) => void;
+  toggleFixedCost: (id: string, active: boolean) => void;
+  deleteFixedCost: (id: string) => void;
+  createTask: (task: PreviewTask) => void;
+  toggleTask: (id: string, done: boolean) => void;
+  deleteTask: (id: string) => void;
+}
+
 /* ================= FOOD MAP ================= */
-export function FoodView({
-  foods,
-  setFoods,
-}: {
-  foods: PreviewFood[];
-  setFoods: React.Dispatch<React.SetStateAction<PreviewFood[]>>;
-}) {
+export function FoodView({ foods, actions }: { foods: PreviewFood[]; actions: HubActions }) {
   const [q, setQ] = useState('');
   const [meal, setMeal] = useState<string>('all');
   const [onlyFav, setOnlyFav] = useState(false);
@@ -111,7 +133,7 @@ export function FoodView({
     if (!file) return;
     try {
       setImgErr('');
-      const compressed = await compressImageFile(file, 960, 0.76);
+      const compressed = await compressImageFile(file, 720, 0.65);
       setForm((p) => ({ ...p, imageUrl: compressed }));
     } catch (err) {
       setImgErr(err instanceof Error ? err.message : 'Không thể tải ảnh.');
@@ -122,43 +144,23 @@ export function FoodView({
     e.preventDefault();
     if (!form.name.trim()) return;
     const cleanMaps = safeHttpUrl(form.mapsUrl) || undefined;
-    if (editingId) {
-      setFoods((p) =>
-        p.map((x) =>
-          x.id === editingId
-            ? {
-                ...x,
-                name: form.name.trim(),
-                address: form.address.trim() || 'Đang cập nhật',
-                cuisine: form.cuisine.trim() || 'Món ngon',
-                price: form.price.trim() || '50.000 đ',
-                meal: form.meal,
-                rating: form.rating,
-                notes: form.notes.trim(),
-                imageUrl: form.imageUrl || undefined,
-                mapsUrl: cleanMaps,
-              }
-            : x
-        )
-      );
-    } else {
-      setFoods((p) => [
-        {
-          id: `f-${Date.now()}`,
-          name: form.name.trim(),
-          address: form.address.trim() || 'Đang cập nhật',
-          cuisine: form.cuisine.trim() || 'Món ngon',
-          price: form.price.trim() || '50.000 đ',
-          rating: form.rating,
-          favorite: false,
-          meal: form.meal,
-          notes: form.notes.trim(),
-          imageUrl: form.imageUrl || undefined,
-          mapsUrl: cleanMaps,
-        },
-        ...p,
-      ]);
-    }
+    const existing = editingId ? foods.find((x) => x.id === editingId) : undefined;
+    actions.saveFood(
+      {
+        id: editingId || `f_${Date.now()}`,
+        name: form.name.trim(),
+        address: form.address.trim() || 'Đang cập nhật',
+        cuisine: form.cuisine.trim() || 'Món ngon',
+        price: form.price.trim() || '50.000 đ',
+        meal: form.meal,
+        rating: form.rating,
+        favorite: existing?.favorite ?? false,
+        notes: form.notes.trim(),
+        imageUrl: form.imageUrl || undefined,
+        mapsUrl: cleanMaps,
+      },
+      !editingId
+    );
     resetForm();
   };
 
@@ -230,16 +232,16 @@ export function FoodView({
             <h3 className="font-serif text-lg font-bold text-wood-dark">{editingId ? 'Chỉnh sửa quán ăn' : 'Thêm địa điểm ẩm thực mới'}</h3>
             <button type="button" onClick={resetForm} className="text-wood/60 hover:text-wood-dark"><X className="h-4 w-4" /></button>
           </div>
-          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Tên quán *" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Địa chỉ" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Loại món ăn" value={form.cuisine} onChange={(e) => setForm({ ...form, cuisine: e.target.value })} />
+          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Tên quán *" required maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Địa chỉ" maxLength={200} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Loại món ăn" maxLength={80} value={form.cuisine} onChange={(e) => setForm({ ...form, cuisine: e.target.value })} />
           <div className="flex gap-2">
             <select className="flex-1 rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" value={form.meal} onChange={(e) => setForm({ ...form, meal: e.target.value as PreviewFood['meal'] })}>
               <option value="morning">Buổi sáng</option><option value="lunch">Buổi trưa</option><option value="evening">Buổi tối</option><option value="late_night">Khuya</option>
             </select>
-            <input className="flex-1 rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Giá tham khảo" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <input className="flex-1 rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Giá tham khảo" maxLength={60} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
           </div>
-          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Link Google Maps (tùy chọn)" value={form.mapsUrl} onChange={(e) => setForm({ ...form, mapsUrl: e.target.value })} />
+          <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Link Google Maps (tùy chọn)" maxLength={400} value={form.mapsUrl} onChange={(e) => setForm({ ...form, mapsUrl: e.target.value })} />
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-wood/80">Đánh giá:</span>
             {[1, 2, 3, 4, 5].map((star) => (
@@ -248,7 +250,7 @@ export function FoodView({
               </button>
             ))}
           </div>
-          <textarea rows={2} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-2" placeholder="Ghi chú món ngon nên thử…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <textarea rows={2} maxLength={600} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-2" placeholder="Ghi chú món ngon nên thử…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
             <div className="flex items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-gold/60 bg-parchment/80 px-3 py-1.5 text-xs font-semibold text-wood-dark">
@@ -302,13 +304,13 @@ export function FoodView({
                   <div className="flex items-center justify-between gap-2">
                     <span className="rounded-full bg-jade/45 px-2.5 py-0.5 text-[11px] font-semibold text-wood-dark">{mealLabel[f.meal]}</span>
                     <div className="flex items-center gap-1">
-                      <button onClick={() => setFoods((p) => p.map((x) => (x.id === f.id ? { ...x, favorite: !x.favorite } : x)))} className="p-1" aria-label="Yêu thích">
+                      <button onClick={() => actions.toggleFoodFav(f.id, !f.favorite)} className="p-1" aria-label="Yêu thích">
                         <Heart className={`h-4 w-4 ${f.favorite ? 'fill-cinnabar text-cinnabar' : 'text-wood/50'}`} />
                       </button>
                       <button onClick={() => startEdit(f)} className="p-1 text-wood/55 hover:text-mountain-dark" aria-label="Sửa">
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      <button onClick={() => setFoods((p) => p.filter((x) => x.id !== f.id))} className="p-1 text-wood/50 hover:text-cinnabar" aria-label="Xóa">
+                      <button onClick={() => actions.deleteFood(f.id)} className="p-1 text-wood/50 hover:text-cinnabar" aria-label="Xóa">
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
@@ -344,13 +346,7 @@ export function FoodView({
 }
 
 /* ================= IDEA VAULT ================= */
-export function IdeasView({
-  ideas,
-  setIdeas,
-}: {
-  ideas: PreviewIdea[];
-  setIdeas: React.Dispatch<React.SetStateAction<PreviewIdea[]>>;
-}) {
+export function IdeasView({ ideas, actions }: { ideas: PreviewIdea[]; actions: HubActions }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'all' | PreviewIdea['status']>('all');
   const [form, setForm] = useState({ title: '', content: '', category: 'Phát triển bản thân', priority: 'medium' as PreviewIdea['priority'] });
@@ -359,18 +355,15 @@ export function IdeasView({
   const addIdea = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) return;
-    setIdeas((p) => [
-      {
-        id: `i-${Date.now()}`,
-        title: form.title.trim(),
-        content: form.content.trim() || 'Ý tưởng mới được ghi nhận.',
-        category: form.category.trim() || 'Chung',
-        priority: form.priority,
-        status: 'new',
-        date: formatVnDateShort(toIsoDate(new Date())),
-      },
-      ...p,
-    ]);
+    actions.createIdea({
+      id: `i_${Date.now()}`,
+      title: form.title.trim(),
+      content: form.content.trim() || 'Ý tưởng mới được ghi nhận.',
+      category: form.category.trim() || 'Chung',
+      priority: form.priority,
+      status: 'new',
+      date: formatVnDateShort(toIsoDate(new Date())),
+    });
     setForm({ title: '', content: '', category: 'Phát triển bản thân', priority: 'medium' });
     setShowDetail(false);
   };
@@ -395,6 +388,7 @@ export function IdeasView({
           <input
             className="flex-1 rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none"
             placeholder="Ghi nhanh một ý tưởng mới…"
+            maxLength={160}
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
@@ -411,13 +405,13 @@ export function IdeasView({
         </div>
         {showDetail && (
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Lĩnh vực / Danh mục" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+            <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" placeholder="Lĩnh vực / Danh mục" maxLength={60} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
             <select className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value as PreviewIdea['priority'] })}>
               <option value="high">Ưu tiên Cao</option>
               <option value="medium">Ưu tiên Vừa</option>
               <option value="low">Ưu tiên Thấp</option>
             </select>
-            <textarea rows={2} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-2" placeholder="Mô tả chi tiết hướng triển khai…" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+            <textarea rows={2} maxLength={2000} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-2" placeholder="Mô tả chi tiết hướng triển khai…" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
           </div>
         )}
       </form>
@@ -439,7 +433,7 @@ export function IdeasView({
                 <span className="rounded-full bg-parchment px-2.5 py-0.5 text-[11px] font-semibold text-wood-dark">{i.category}</span>
                 <div className="flex items-center gap-1.5">
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${i.priority === 'high' ? 'bg-cinnabar/15 text-cinnabar' : 'bg-gold/25 text-wood-dark'}`}>Ưu tiên {prioLabel[i.priority]}</span>
-                  <button onClick={() => setIdeas((p) => p.filter((x) => x.id !== i.id))} className="text-wood/50 hover:text-cinnabar" aria-label="Xóa ý tưởng">
+                  <button onClick={() => actions.deleteIdea(i.id)} className="text-wood/50 hover:text-cinnabar" aria-label="Xóa ý tưởng">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -449,13 +443,17 @@ export function IdeasView({
             </div>
             <div className="flex items-center justify-between border-t border-gold/25 pt-2 text-[11px] text-wood/65">
               <span>{i.date}</span>
-              <select
-                className="rounded-lg border border-gold/50 bg-ivory px-2 py-0.5 text-[11px] font-semibold text-wood-dark outline-none"
-                value={i.status}
-                onChange={(e) => setIdeas((p) => p.map((x) => (x.id === i.id ? { ...x, status: e.target.value as PreviewIdea['status'] } : x)))}
-              >
-                <option value="new">Mới</option><option value="in_progress">Đang thực hiện</option><option value="completed">Hoàn thành</option>
-              </select>
+              {i.status === 'completed' ? (
+                <span className="rounded-lg bg-mountain/15 px-2 py-0.5 text-[11px] font-semibold text-mountain-dark">Đã hoàn thành</span>
+              ) : (
+                <select
+                  className="rounded-lg border border-gold/50 bg-ivory px-2 py-0.5 text-[11px] font-semibold text-wood-dark outline-none"
+                  value={i.status}
+                  onChange={(e) => actions.updateIdeaStatus(i.id, e.target.value as PreviewIdea['status'])}
+                >
+                  <option value="new">Mới</option><option value="in_progress">Đang thực hiện</option><option value="completed">Hoàn thành</option>
+                </select>
+              )}
             </div>
           </div>
         ))}
@@ -465,13 +463,7 @@ export function IdeasView({
 }
 
 /* ================= HEALTH ================= */
-export function HealthView({
-  logs,
-  setLogs,
-}: {
-  logs: PreviewHealth[];
-  setLogs: React.Dispatch<React.SetStateAction<PreviewHealth[]>>;
-}) {
+export function HealthView({ logs, actions }: { logs: PreviewHealth[]; actions: HubActions }) {
   const today = toIsoDate(new Date());
   const latest = logs[0];
   const [form, setForm] = useState({
@@ -487,18 +479,15 @@ export function HealthView({
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const targetDate = form.date || today;
-    setLogs((p) => {
-      const next: PreviewHealth = {
-        id: `h-${Date.now()}`,
-        date: targetDate,
-        pushups: Math.max(0, Number(form.pushups) || 0),
-        steps: Math.max(0, Number(form.steps) || 0),
-        sleep: Math.max(0, Number(form.sleep) || 0),
-        weight: Math.max(0, Number(form.weight) || 0),
-        workout: Math.max(0, Number(form.workout) || 0),
-        notes: form.notes.trim() || 'Đã cập nhật nhật ký rèn luyện.',
-      };
-      return [next, ...p.filter((x) => x.date !== targetDate)].sort((a, b) => b.date.localeCompare(a.date));
+    actions.upsertHealth({
+      id: targetDate,
+      date: targetDate,
+      pushups: Math.max(0, Math.round(Number(form.pushups) || 0)),
+      steps: Math.max(0, Math.round(Number(form.steps) || 0)),
+      sleep: Math.max(0, Number(form.sleep) || 0),
+      weight: Math.max(0, Number(form.weight) || 0),
+      workout: Math.max(0, Math.round(Number(form.workout) || 0)),
+      notes: form.notes.trim() || 'Đã cập nhật nhật ký rèn luyện.',
     });
     setForm((p) => ({ ...p, notes: '' }));
   };
@@ -536,13 +525,13 @@ export function HealthView({
 
       <form onSubmit={save} className="card-paper grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-7">
         <label className="text-xs font-semibold">Ngày<input type="date" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-2.5 py-1.5 text-sm" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
-        <label className="text-xs font-semibold">Chống đẩy<input type="number" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.pushups} onChange={(e) => setForm({ ...form, pushups: e.target.value })} /></label>
-        <label className="text-xs font-semibold">Bước chân<input type="number" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.steps} onChange={(e) => setForm({ ...form, steps: e.target.value })} /></label>
-        <label className="text-xs font-semibold">Giờ ngủ<input type="number" step="0.5" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.sleep} onChange={(e) => setForm({ ...form, sleep: e.target.value })} /></label>
-        <label className="text-xs font-semibold">Cân nặng (kg)<input type="number" step="0.1" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></label>
-        <label className="text-xs font-semibold">Tập (phút)<input type="number" className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.workout} onChange={(e) => setForm({ ...form, workout: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Chống đẩy<input type="number" min={0} max={5000} className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.pushups} onChange={(e) => setForm({ ...form, pushups: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Bước chân<input type="number" min={0} max={200000} className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.steps} onChange={(e) => setForm({ ...form, steps: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Giờ ngủ<input type="number" step="0.5" min={0} max={24} className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.sleep} onChange={(e) => setForm({ ...form, sleep: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Cân nặng (kg)<input type="number" step="0.1" min={0} max={400} className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Tập (phút)<input type="number" min={0} max={1440} className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm" value={form.workout} onChange={(e) => setForm({ ...form, workout: e.target.value })} /></label>
         <div className="flex items-end"><button type="submit" className="w-full rounded-xl bg-mountain px-4 py-2 text-xs font-semibold text-ivory hover:bg-mountain-dark">Lưu nhật ký</button></div>
-        <input className="rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm outline-none sm:col-span-3 lg:col-span-7" placeholder="Ghi chú trạng thái cơ thể hôm nay…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+        <input maxLength={500} className="rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm outline-none sm:col-span-3 lg:col-span-7" placeholder="Ghi chú trạng thái cơ thể hôm nay…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
       </form>
 
       <div className="grid gap-4 lg:grid-cols-12">
@@ -573,7 +562,7 @@ export function HealthView({
                   <span className="text-wood/85"> · {l.pushups} chống đẩy · {l.steps.toLocaleString('vi-VN')} bước · ngủ {l.sleep}h · {l.workout}p</span>
                   <p className="text-xs text-wood/65">{l.notes}</p>
                 </div>
-                <button onClick={() => setLogs((p) => p.filter((x) => x.id !== l.id))} className="p-1 text-wood/45 hover:text-cinnabar" aria-label="Xóa nhật ký">
+                <button onClick={() => actions.deleteHealth(l.id)} className="p-1 text-wood/45 hover:text-cinnabar" aria-label="Xóa nhật ký">
                   <Trash2 className="h-4 w-4" />
                 </button>
               </li>
@@ -588,14 +577,12 @@ export function HealthView({
 /* ================= KNOWLEDGE BASE ================= */
 export function KnowledgeView({
   topics,
-  setTopics,
   notes,
-  setNotes,
+  actions,
 }: {
   topics: PreviewTopic[];
-  setTopics: React.Dispatch<React.SetStateAction<PreviewTopic[]>>;
   notes: PreviewNote[];
-  setNotes: React.Dispatch<React.SetStateAction<PreviewNote[]>>;
+  actions: HubActions;
 }) {
   const [topicId, setTopicId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -616,15 +603,12 @@ export function KnowledgeView({
     e.preventDefault();
     if (!newTopic.title.trim()) return;
     const palette = ['#829A91', '#C6A66B', '#78634B', '#5F7A70'];
-    setTopics((p) => [
-      ...p,
-      {
-        id: `t-${Date.now()}`,
-        title: newTopic.title.trim(),
-        description: newTopic.description.trim() || 'Chủ đề kiến thức cá nhân.',
-        color: palette[p.length % palette.length],
-      },
-    ]);
+    actions.createTopic({
+      id: `t_${Date.now()}`,
+      title: newTopic.title.trim(),
+      description: newTopic.description.trim() || 'Chủ đề kiến thức cá nhân.',
+      color: palette[topics.length % palette.length],
+    });
     setNewTopic({ title: '', description: '' });
   };
 
@@ -632,10 +616,15 @@ export function KnowledgeView({
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     setImgErr('');
-    for (const f of files) {
+    const remaining = 3 - noteForm.images.length;
+    if (remaining <= 0) {
+      setImgErr('Mỗi ghi chú đính kèm tối đa 3 ảnh.');
+      return;
+    }
+    for (const f of files.slice(0, remaining)) {
       try {
-        const compressed = await compressImageFile(f, 1200, 0.78);
-        setNoteForm((prev) => ({ ...prev, images: [...prev.images, compressed] }));
+        const compressed = await compressImageFile(f, 720, 0.65);
+        setNoteForm((prev) => ({ ...prev, images: [...prev.images, compressed].slice(0, 3) }));
       } catch (err) {
         setImgErr(err instanceof Error ? err.message : 'Không thể đọc ảnh.');
       }
@@ -646,30 +635,21 @@ export function KnowledgeView({
     e.preventDefault();
     if (!topic || !noteForm.title.trim()) return;
     const stamp = `${formatVnDateShort(toIsoDate(new Date()))} ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
-    const tagsArr = noteForm.tags.split(',').map((s) => s.trim()).filter(Boolean);
-    if (noteForm.editId) {
-      setNotes((p) =>
-        p.map((n) =>
-          n.id === noteForm.editId
-            ? { ...n, title: noteForm.title.trim(), content: noteForm.content.trim(), tags: tagsArr, images: noteForm.images, updatedAt: stamp }
-            : n
-        )
-      );
-    } else {
-      setNotes((p) => [
-        {
-          id: `n-${Date.now()}`,
-          topicId: topic.id,
-          title: noteForm.title.trim(),
-          content: noteForm.content.trim(),
-          tags: tagsArr,
-          pinned: false,
-          images: noteForm.images,
-          updatedAt: stamp,
-        },
-        ...p,
-      ]);
-    }
+    const tagsArr = noteForm.tags.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 10);
+    const existing = noteForm.editId ? notes.find((n) => n.id === noteForm.editId) : undefined;
+    actions.saveNote(
+      {
+        id: noteForm.editId || `n_${Date.now()}`,
+        topicId: topic.id,
+        title: noteForm.title.trim(),
+        content: noteForm.content.trim(),
+        tags: tagsArr,
+        pinned: existing?.pinned ?? false,
+        images: noteForm.images.slice(0, 3),
+        updatedAt: stamp,
+      },
+      !noteForm.editId
+    );
     setNoteForm({ open: false, editId: null, title: '', content: '', tags: '', images: [] });
   };
 
@@ -700,12 +680,12 @@ export function KnowledgeView({
               <h3 className="font-serif text-lg font-bold text-wood-dark">{noteForm.editId ? 'Chỉnh sửa ghi chú' : 'Thêm ghi chú mới'}</h3>
               <button type="button" onClick={() => setNoteForm({ open: false, editId: null, title: '', content: '', tags: '', images: [] })} className="text-wood/60 hover:text-wood-dark"><X className="h-4 w-4" /></button>
             </div>
-            <input className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none" placeholder="Tiêu đề ghi chú *" required value={noteForm.title} onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })} />
-            <textarea rows={4} className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none" placeholder="Nội dung chi tiết…" value={noteForm.content} onChange={(e) => setNoteForm({ ...noteForm, content: e.target.value })} />
+            <input className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none" placeholder="Tiêu đề ghi chú *" required maxLength={160} value={noteForm.title} onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })} />
+            <textarea rows={4} maxLength={8000} className="w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none" placeholder="Nội dung chi tiết…" value={noteForm.content} onChange={(e) => setNoteForm({ ...noteForm, content: e.target.value })} />
             <div className="flex flex-wrap items-center gap-2">
               <input className="min-w-[180px] flex-1 rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm outline-none" placeholder="Tags (cách nhau bằng dấu phẩy)" value={noteForm.tags} onChange={(e) => setNoteForm({ ...noteForm, tags: e.target.value })} />
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-gold/60 bg-parchment/80 px-3 py-1.5 text-xs font-semibold text-wood-dark">
-                <ImagePlus className="h-4 w-4" /> Đính kèm ảnh
+                <ImagePlus className="h-4 w-4" /> Đính kèm ảnh ({noteForm.images.length}/3)
                 <input type="file" multiple accept="image/*" className="hidden" onChange={addImageFiles} />
               </label>
             </div>
@@ -752,7 +732,7 @@ export function KnowledgeView({
                     <p className="text-[11px] text-wood/60">Cập nhật: {n.updatedAt}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <button onClick={() => setNotes((p) => p.map((x) => (x.id === n.id ? { ...x, pinned: !x.pinned } : x)))} className="rounded-lg p-1.5 text-xs font-semibold text-wood/70 hover:bg-parchment/70">
+                    <button onClick={() => actions.toggleNotePin(n.id, !n.pinned)} className="rounded-lg p-1.5 text-xs font-semibold text-wood/70 hover:bg-parchment/70">
                       {n.pinned ? 'Bỏ ghim' : 'Ghim'}
                     </button>
                     <button
@@ -762,7 +742,7 @@ export function KnowledgeView({
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
-                    <button onClick={() => setNotes((p) => p.filter((x) => x.id !== n.id))} className="rounded-lg p-1.5 text-wood/55 hover:text-cinnabar" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
+                    <button onClick={() => actions.deleteNote(n.id)} className="rounded-lg p-1.5 text-wood/55 hover:text-cinnabar" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
                   </div>
                 </div>
                 {n.tags.length > 0 && (
@@ -772,7 +752,7 @@ export function KnowledgeView({
                 )}
                 <p className="whitespace-pre-line text-sm leading-relaxed text-wood/90">{n.content}</p>
                 {n.images.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-3">
                     {n.images.map((src, i) => (
                       <button key={i} type="button" onClick={() => setZoomImg(src)} className="group overflow-hidden rounded-xl border border-gold/45">
                         <img src={src} alt="" className="h-28 w-full object-cover transition duration-300 group-hover:scale-105" />
@@ -806,8 +786,8 @@ export function KnowledgeView({
         <p className="text-sm text-wood/75">Tổ chức kiến thức 2 tầng: Chủ đề bên ngoài → Ghi chú kèm hình ảnh bên trong</p>
       </div>
       <form onSubmit={addTopic} className="card-paper grid gap-2 p-4 sm:grid-cols-12">
-        <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-5" placeholder="Tên chủ đề mới (ví dụ: Sách hay, Tài chính)…" value={newTopic.title} onChange={(e) => setNewTopic({ ...newTopic, title: e.target.value })} />
-        <input className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-5" placeholder="Mô tả ngắn (tùy chọn)…" value={newTopic.description} onChange={(e) => setNewTopic({ ...newTopic, description: e.target.value })} />
+        <input maxLength={120} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-5" placeholder="Tên chủ đề mới (ví dụ: Sách hay, Tài chính)…" value={newTopic.title} onChange={(e) => setNewTopic({ ...newTopic, title: e.target.value })} />
+        <input maxLength={300} className="rounded-xl border border-gold/60 bg-ivory/90 px-3 py-2 text-sm outline-none sm:col-span-5" placeholder="Mô tả ngắn (tùy chọn)…" value={newTopic.description} onChange={(e) => setNewTopic({ ...newTopic, description: e.target.value })} />
         <button type="submit" className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-mountain px-4 py-2 text-xs font-semibold text-ivory hover:bg-mountain-dark sm:col-span-2">
           <Plus className="h-4 w-4" /> Tạo chủ đề
         </button>
@@ -823,14 +803,7 @@ export function KnowledgeView({
                   <h3 className="mt-1 font-serif text-xl font-bold text-wood-dark">{t.title}</h3>
                   <p className="mt-1 text-sm text-wood/75">{t.description}</p>
                 </button>
-                <button
-                  onClick={() => {
-                    setTopics((p) => p.filter((x) => x.id !== t.id));
-                    setNotes((p) => p.filter((n) => n.topicId !== t.id));
-                  }}
-                  className="p-1 text-wood/40 hover:text-cinnabar"
-                  aria-label="Xóa chủ đề"
-                >
+                <button onClick={() => actions.deleteTopic(t.id)} className="p-1 text-wood/40 hover:text-cinnabar" aria-label="Xóa chủ đề">
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
@@ -846,14 +819,12 @@ export function KnowledgeView({
 /* ================= FINANCE ================= */
 export function FinanceView({
   txs,
-  setTxs,
   fixedCosts,
-  setFixedCosts,
+  actions,
 }: {
   txs: PreviewTx[];
-  setTxs: React.Dispatch<React.SetStateAction<PreviewTx[]>>;
   fixedCosts: PreviewFixedCost[];
-  setFixedCosts: React.Dispatch<React.SetStateAction<PreviewFixedCost[]>>;
+  actions: HubActions;
 }) {
   const now = new Date();
   const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
@@ -903,10 +874,14 @@ export function FinanceView({
     e.preventDefault();
     const amt = Math.round(Number(form.amount));
     if (!form.title.trim() || !amt) return;
-    setTxs((p) => [
-      { id: `x-${Date.now()}`, date: form.date || toIsoDate(new Date()), kind: form.kind, category: form.category.trim() || 'Khác', title: form.title.trim(), amount: amt },
-      ...p,
-    ]);
+    actions.createTx({
+      id: `x_${Date.now()}`,
+      date: form.date || toIsoDate(new Date()),
+      kind: form.kind,
+      category: form.category.trim() || 'Khác',
+      title: form.title.trim(),
+      amount: Math.max(0, amt),
+    });
     setForm((p) => ({ ...p, title: '', amount: '' }));
   };
 
@@ -914,10 +889,14 @@ export function FinanceView({
     e.preventDefault();
     const amt = Math.round(Number(fcForm.amount));
     if (!fcForm.title.trim() || !amt) return;
-    setFixedCosts((p) => [
-      ...p,
-      { id: `fc-${Date.now()}`, title: fcForm.title.trim(), category: fcForm.category.trim() || 'Cố định', amount: amt, dayOfMonth: Math.min(28, Math.max(1, Number(fcForm.dayOfMonth) || 1)), active: true },
-    ]);
+    actions.createFixedCost({
+      id: `fc_${Date.now()}`,
+      title: fcForm.title.trim(),
+      category: fcForm.category.trim() || 'Cố định',
+      amount: Math.max(0, amt),
+      dayOfMonth: Math.min(28, Math.max(1, Math.round(Number(fcForm.dayOfMonth) || 1))),
+      active: true,
+    });
     setFcForm({ title: '', category: 'Nhà ở', amount: '', dayOfMonth: '5' });
   };
 
@@ -951,9 +930,9 @@ export function FinanceView({
         <select className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as 'income' | 'expense' })}>
           <option value="expense">Chi tiêu</option><option value="income">Thu nhập</option>
         </select>
-        <input className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Nội dung *" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-        <input className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Danh mục (Ăn uống, Lương…)" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-        <input type="number" className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Số tiền (đ) *" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+        <input maxLength={160} className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Nội dung *" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <input maxLength={60} className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Danh mục (Ăn uống, Lương…)" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+        <input type="number" min={0} className="rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm" placeholder="Số tiền (đ) *" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
         <div className="flex gap-2">
           <input type="date" className="min-w-0 flex-1 rounded-xl border border-gold/60 bg-ivory px-2 py-2 text-xs" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           <button type="submit" className="rounded-xl bg-mountain px-3.5 py-2 text-xs font-semibold text-ivory hover:bg-mountain-dark">Ghi</button>
@@ -1024,7 +1003,7 @@ export function FinanceView({
                     <span className={`font-serif text-base font-bold ${t.kind === 'income' ? 'text-mountain-dark' : 'text-cinnabar'}`}>
                       {t.kind === 'income' ? '+' : '-'}{formatVnd(t.amount)}
                     </span>
-                    <button onClick={() => setTxs((p) => p.filter((x) => x.id !== t.id))} className="p-1 text-wood/45 hover:text-cinnabar" aria-label="Xóa giao dịch">
+                    <button onClick={() => actions.deleteTx(t.id)} className="p-1 text-wood/45 hover:text-cinnabar" aria-label="Xóa giao dịch">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -1037,20 +1016,20 @@ export function FinanceView({
         <div className="card-paper space-y-3 p-5 lg:col-span-5">
           <h3 className="font-serif text-lg font-bold text-wood-dark">Chi phí cố định hằng tháng</h3>
           <form onSubmit={addFc} className="grid grid-cols-12 gap-2">
-            <input className="col-span-5 rounded-xl border border-gold/60 bg-ivory px-2.5 py-1.5 text-xs" placeholder="Khoản cố định" value={fcForm.title} onChange={(e) => setFcForm({ ...fcForm, title: e.target.value })} />
-            <input type="number" className="col-span-4 rounded-xl border border-gold/60 bg-ivory px-2.5 py-1.5 text-xs" placeholder="Số tiền" value={fcForm.amount} onChange={(e) => setFcForm({ ...fcForm, amount: e.target.value })} />
+            <input maxLength={120} className="col-span-5 rounded-xl border border-gold/60 bg-ivory px-2.5 py-1.5 text-xs" placeholder="Khoản cố định" value={fcForm.title} onChange={(e) => setFcForm({ ...fcForm, title: e.target.value })} />
+            <input type="number" min={0} className="col-span-4 rounded-xl border border-gold/60 bg-ivory px-2.5 py-1.5 text-xs" placeholder="Số tiền" value={fcForm.amount} onChange={(e) => setFcForm({ ...fcForm, amount: e.target.value })} />
             <button type="submit" className="col-span-3 rounded-xl bg-mountain px-2 py-1.5 text-xs font-semibold text-ivory">Thêm</button>
           </form>
           <ul className="divide-y divide-gold/25">
             {fixedCosts.map((fc) => (
               <li key={fc.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                 <label className="flex cursor-pointer items-center gap-2">
-                  <input type="checkbox" className="accent-mountain" checked={fc.active} onChange={() => setFixedCosts((p) => p.map((x) => (x.id === fc.id ? { ...x, active: !x.active } : x)))} />
+                  <input type="checkbox" className="accent-mountain" checked={fc.active} onChange={() => actions.toggleFixedCost(fc.id, !fc.active)} />
                   <span className={fc.active ? 'font-semibold text-wood-dark' : 'line-through text-wood/45'}>{fc.title} (ngày {fc.dayOfMonth})</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-wood-dark">{formatVnd(fc.amount)}</span>
-                  <button onClick={() => setFixedCosts((p) => p.filter((x) => x.id !== fc.id))} className="text-wood/45 hover:text-cinnabar" aria-label="Xóa khoản cố định">
+                  <button onClick={() => actions.deleteFixedCost(fc.id)} className="text-wood/45 hover:text-cinnabar" aria-label="Xóa khoản cố định">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1064,13 +1043,7 @@ export function FinanceView({
 }
 
 /* ================= CALENDAR & TASKS ================= */
-export function CalendarView({
-  tasks,
-  setTasks,
-}: {
-  tasks: PreviewTask[];
-  setTasks: React.Dispatch<React.SetStateAction<PreviewTask[]>>;
-}) {
+export function CalendarView({ tasks, actions }: { tasks: PreviewTask[]; actions: HubActions }) {
   const today = new Date();
   const todayStr = toIsoDate(today);
   const [view, setView] = useState<'day' | 'week' | 'month'>('month');
@@ -1094,10 +1067,14 @@ export function CalendarView({
   const addTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTask.title.trim()) return;
-    setTasks((p) => [
-      ...p,
-      { id: `k-${Date.now()}`, title: newTask.title.trim(), date: selectedDate, time: newTask.time || '09:00', priority: newTask.priority, done: false },
-    ]);
+    actions.createTask({
+      id: `k_${Date.now()}`,
+      title: newTask.title.trim(),
+      date: selectedDate,
+      time: /^\d{2}:\d{2}$/.test(newTask.time) ? newTask.time : '09:00',
+      priority: newTask.priority,
+      done: false,
+    });
     setNewTask({ title: '', time: '09:00', priority: 'medium' });
   };
 
@@ -1205,7 +1182,7 @@ export function CalendarView({
         <div className="card-paper space-y-3 p-5 lg:col-span-5">
           <h3 className="font-serif text-xl font-bold text-wood-dark">Công việc ngày {formatVnDateShort(selectedDate)}</h3>
           <form onSubmit={addTask} className="grid grid-cols-12 gap-2">
-            <input className="col-span-12 rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm outline-none sm:col-span-6" placeholder="Thêm công việc…" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} />
+            <input maxLength={160} className="col-span-12 rounded-xl border border-gold/60 bg-ivory px-3 py-1.5 text-sm outline-none sm:col-span-6" placeholder="Thêm công việc…" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} />
             <input type="time" className="col-span-6 rounded-xl border border-gold/60 bg-ivory px-2 py-1.5 text-xs outline-none sm:col-span-3" value={newTask.time} onChange={(e) => setNewTask({ ...newTask, time: e.target.value })} />
             <button type="submit" className="col-span-6 rounded-xl bg-mountain px-3 py-1.5 text-xs font-semibold text-ivory sm:col-span-3">Thêm</button>
           </form>
@@ -1215,14 +1192,14 @@ export function CalendarView({
             <ul className="divide-y divide-gold/25">
               {dayTasks.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-                  <button onClick={() => setTasks((p) => p.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)))} className="flex items-center gap-2 text-left">
+                  <button onClick={() => actions.toggleTask(t.id, !t.done)} className="flex items-center gap-2 text-left">
                     {t.done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-mountain" /> : <Circle className="h-4 w-4 shrink-0 text-wood/50" />}
                     <div>
                       <span className={t.done ? 'line-through text-wood/50' : 'font-medium text-wood-dark'}>{t.title}</span>
                       <p className="text-[11px] text-wood/60">{t.time}</p>
                     </div>
                   </button>
-                  <button onClick={() => setTasks((p) => p.filter((x) => x.id !== t.id))} className="text-wood/50 hover:text-cinnabar" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
+                  <button onClick={() => actions.deleteTask(t.id)} className="text-wood/50 hover:text-cinnabar" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
                 </li>
               ))}
             </ul>
@@ -1236,17 +1213,26 @@ export function CalendarView({
 /* ================= SETTINGS ================= */
 export function SettingsView({
   state,
-  setDisplayName,
-  setMotionOn,
+  userEmail,
+  syncBusy,
+  onSaveProfile,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onPushLocalToCloud,
   onRestoreBackup,
   onResetDefaults,
 }: {
   state: HubState;
-  setDisplayName: (v: string) => void;
-  setMotionOn: (v: boolean) => void;
-  onRestoreBackup: (next: HubState) => void;
+  userEmail: string | null;
+  syncBusy: boolean;
+  onSaveProfile: (displayName: string, motionOn: boolean) => void;
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
+  onPushLocalToCloud: () => Promise<void>;
+  onRestoreBackup: (next: HubState) => Promise<void>;
   onResetDefaults: () => void;
 }) {
+  const [nameDraft, setNameDraft] = useState(state.displayName);
   const [notice, setNotice] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -1272,7 +1258,7 @@ export function SettingsView({
         setNotice('File sao lưu không đúng định dạng Personal Hub.');
         return;
       }
-      onRestoreBackup({
+      await onRestoreBackup({
         displayName: typeof parsed.displayName === 'string' && parsed.displayName.trim() ? parsed.displayName : state.displayName,
         motionOn: typeof parsed.motionOn === 'boolean' ? parsed.motionOn : true,
         foods: Array.isArray(parsed.foods) ? parsed.foods : [],
@@ -1293,25 +1279,81 @@ export function SettingsView({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="font-serif text-3xl font-bold text-wood-dark">Cài đặt & Sao lưu</h2>
-        <p className="text-sm text-wood/75">Hồ sơ cá nhân, hiệu ứng Sơn Thủy và xuất/nhập dữ liệu an toàn</p>
+        <h2 className="font-serif text-3xl font-bold text-wood-dark">Cài đặt & Đồng bộ đám mây</h2>
+        <p className="text-sm text-wood/75">Tài khoản Google, đồng bộ Firebase giữa các thiết bị và sao lưu JSON</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card-paper space-y-3 p-5">
-          <h3 className="font-serif text-lg font-bold text-wood-dark">Hồ sơ cá nhân</h3>
-          <label className="block text-xs font-semibold">
-            Tên hiển thị
-            <input className="mt-1 w-full rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none" value={state.displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          </label>
+          <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-wood-dark">
+            <Cloud className="h-5 w-5 text-mountain" /> Đồng bộ đám mây (Firebase)
+          </h3>
+          {userEmail ? (
+            <div className="space-y-3">
+              <p className="text-sm text-wood/85">
+                Đang đồng bộ trực tiếp với tài khoản <strong className="text-wood-dark">{userEmail}</strong>. Mọi thay đổi trên điện thoại hoặc máy tính đều tự động cập nhật.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  disabled={syncBusy}
+                  onClick={async () => {
+                    await onPushLocalToCloud();
+                    setNotice('Đã đẩy dữ liệu từ trình duyệt lên đám mây.');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-gold/60 bg-parchment/80 px-3.5 py-2 text-xs font-semibold text-wood-dark hover:bg-parchment disabled:opacity-50"
+                >
+                  <CloudUpload className="h-4 w-4" /> Đẩy dữ liệu cũ trên máy lên Đám mây
+                </button>
+                <button
+                  onClick={onSignOutGoogle}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cinnabar/40 px-3.5 py-2 text-xs font-semibold text-cinnabar hover:bg-cinnabar/10"
+                >
+                  <LogOut className="h-4 w-4" /> Đăng xuất
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-wood/80">
+                Hiện tại dữ liệu đang lưu trên trình duyệt máy này. Đăng nhập Google để lưu vĩnh viễn trên đám mây và dùng chung mọi thiết bị.
+              </p>
+              <button
+                onClick={onSignInGoogle}
+                className="inline-flex items-center gap-2 rounded-xl bg-mountain px-4 py-2 text-xs font-semibold text-ivory hover:bg-mountain-dark"
+              >
+                <LogIn className="h-4 w-4" /> Đăng nhập Google để đồng bộ
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="card-paper space-y-3 p-5">
-          <h3 className="font-serif text-lg font-bold text-wood-dark">Hiệu ứng Sơn Thủy</h3>
-          <label className="flex cursor-pointer items-center justify-between text-sm font-medium">
+          <h3 className="font-serif text-lg font-bold text-wood-dark">Hồ sơ & Hiệu ứng Sơn Thủy</h3>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSaveProfile(nameDraft.trim() || 'bạn', state.motionOn);
+              setNotice('Đã lưu tên hiển thị.');
+            }}
+            className="flex gap-2"
+          >
+            <input
+              maxLength={80}
+              className="flex-1 rounded-xl border border-gold/60 bg-ivory px-3 py-2 text-sm outline-none"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="Tên hiển thị"
+            />
+            <button type="submit" className="rounded-xl bg-mountain px-4 py-2 text-xs font-semibold text-ivory hover:bg-mountain-dark">Lưu tên</button>
+          </form>
+          <label className="flex cursor-pointer items-center justify-between pt-1 text-sm font-medium">
             <span>Bật hiệu ứng mây trôi & chim bay</span>
-            <input type="checkbox" className="h-4 w-4 accent-mountain" checked={state.motionOn} onChange={(e) => setMotionOn(e.target.checked)} />
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-mountain"
+              checked={state.motionOn}
+              onChange={(e) => onSaveProfile(state.displayName, e.target.checked)}
+            />
           </label>
-          <p className="text-xs text-wood/65">Mọi dữ liệu của bạn được tự động lưu ngay trên trình duyệt hiện tại.</p>
         </div>
 
         <div className="card-paper space-y-3 p-5 lg:col-span-2">
@@ -1324,24 +1366,26 @@ export function SettingsView({
               <Upload className="h-4 w-4" /> Khôi phục từ file (.json)
               <input type="file" accept="application/json,.json" className="hidden" onChange={importJson} />
             </label>
-            {!confirmReset ? (
-              <button onClick={() => setConfirmReset(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-cinnabar/40 px-4 py-2 text-xs font-semibold text-cinnabar hover:bg-cinnabar/10">
-                <RotateCcw className="h-4 w-4" /> Đặt lại dữ liệu mẫu
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    onResetDefaults();
-                    setConfirmReset(false);
-                    setNotice('Đã đặt lại dữ liệu mẫu ban đầu.');
-                  }}
-                  className="rounded-xl bg-cinnabar px-3 py-2 text-xs font-semibold text-ivory"
-                >
-                  Xác nhận đặt lại
+            {!userEmail && (
+              !confirmReset ? (
+                <button onClick={() => setConfirmReset(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-cinnabar/40 px-4 py-2 text-xs font-semibold text-cinnabar hover:bg-cinnabar/10">
+                  <RotateCcw className="h-4 w-4" /> Đặt lại dữ liệu mẫu
                 </button>
-                <button onClick={() => setConfirmReset(false)} className="rounded-xl border border-gold/50 px-3 py-2 text-xs font-semibold">Hủy</button>
-              </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      onResetDefaults();
+                      setConfirmReset(false);
+                      setNotice('Đã đặt lại dữ liệu mẫu ban đầu.');
+                    }}
+                    className="rounded-xl bg-cinnabar px-3 py-2 text-xs font-semibold text-ivory"
+                  >
+                    Xác nhận đặt lại
+                  </button>
+                  <button onClick={() => setConfirmReset(false)} className="rounded-xl border border-gold/50 px-3 py-2 text-xs font-semibold">Hủy</button>
+                </div>
+              )
             )}
           </div>
           {notice && <p className="text-xs font-semibold text-mountain-dark">{notice}</p>}
